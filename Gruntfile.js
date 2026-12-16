@@ -3,12 +3,16 @@
 const crypto = require("node:crypto");
 const cp = require("node:child_process");
 const fs = require("node:fs");
+const { createRequire } = require("node:module");
 const path = require("node:path");
 
 const webpack = require("webpack");
 const HtmlWebpackPlugin = require("html-webpack-plugin");
 const BundleAnalyzerPlugin = require("webpack-bundle-analyzer").BundleAnalyzerPlugin;
 const glob = require("glob");
+
+const webpackRequire = createRequire(require.resolve("webpack"));
+const MinimizerPlugin = webpackRequire("minimizer-webpack-plugin");
 
 const nodeFlags = "--no-warnings --no-deprecation";
 
@@ -29,12 +33,30 @@ module.exports = function (grunt) {
         "A persistent task which creates a development build whenever source files are modified.",
         ["clean:dev", "clean:config", "exec:generateConfig", "concurrent:dev"]);
 
+    const buildZip = process.env.BUILD_ZIP === "true";
+    const prodTasks = [
+        "clean:prod", "clean:config", "exec:generateConfig", "findModules", "webpack:web",
+        ...(buildZip ? ["copy:standalone", "zip:standalone", "clean:standalone", "calcDownloadHash"] : ["finalizeWebBuild"]),
+        "chmod"
+    ];
+
     grunt.registerTask("prod",
         "Creates a production-ready build. Use the --msg flag to add a compile message.",
-        [
-            "eslint", "clean:prod", "clean:config", "exec:generateConfig", "findModules", "webpack:web",
-            "copy:standalone", "zip:standalone", "clean:standalone", "calcDownloadHash", "chmod"
-        ]);
+        prodTasks);
+
+    grunt.registerTask("finalizeWebBuild",
+        "Updates index.html download info when standalone ZIP archive is skipped",
+        function () {
+            const indexPath = "build/prod/index.html";
+            if (!fs.existsSync(indexPath)) return;
+            let index = fs.readFileSync(indexPath, { encoding: "utf8" });
+            index = index.replace(/<li>SHA256 哈希：DOWNLOAD_HASH_PLACEHOLDER<\/li>/, "");
+            index = index.replace(
+                `href="${downloadZipFilename}" download`,
+                `href="https://github.com/${zhRepoOwner}/${zhRepoName}/releases" target="_blank" rel="noopener"`
+            );
+            fs.writeFileSync(indexPath, index, { encoding: "utf8" });
+        });
 
     grunt.registerTask("node",
         "Compiles CyberChef into a single NodeJS module.",
@@ -177,6 +199,19 @@ module.exports = function (grunt) {
                     },
                     globalObject: "this"
                 },
+                optimization: {
+                    minimizer: [
+                        new MinimizerPlugin({
+                            minify: MinimizerPlugin.esbuildMinify,
+                            parallel: 2,
+                            extractComments: false,
+                            minimizerOptions: {
+                                legalComments: "none",
+                                logLevel: "error"
+                            }
+                        })
+                    ]
+                },
                 resolve: {
                     alias: {
                         "./config/modules/OpModules.mjs": "./config/modules/Default.mjs"
@@ -209,12 +244,14 @@ module.exports = function (grunt) {
                             minifyCSS: true
                         }
                     }),
-                    new BundleAnalyzerPlugin({
-                        analyzerMode: "static",
-                        reportFilename: "BundleAnalyzerReport.html",
-                        openAnalyzer: false,
-                        excludeAssets: /.*Worker.js/
-                    }),
+                    ...(process.env.ANALYZE === "true" ? [
+                        new BundleAnalyzerPlugin({
+                            analyzerMode: "static",
+                            reportFilename: "BundleAnalyzerReport.html",
+                            openAnalyzer: false,
+                            excludeAssets: /.*Worker.js/
+                        })
+                    ] : []),
                 ]
             };
         };

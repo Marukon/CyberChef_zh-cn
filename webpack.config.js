@@ -66,21 +66,23 @@ module.exports = {
         new MiniCssExtractPlugin({
             filename: "assets/[name].css"
         }),
-        new CompressionPlugin({
-            filename: "[path][base].gz",
-            algorithm: "gzip",
-            test: /\.(js|css|html)$/,
-        }),
-        new CompressionPlugin({
-            filename: "[path][base].br",
-            algorithm: "brotliCompress",
-            test: /\.(js|css|html)$/,
-            compressionOptions: {
-                params: {
-                    [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
+        ...(process.env.CYBERCHEF_PRECOMPRESS === "true" ? [
+            new CompressionPlugin({
+                filename: "[path][base].gz",
+                algorithm: "gzip",
+                test: /\.(js|css|html)$/,
+            }),
+            new CompressionPlugin({
+                filename: "[path][base].br",
+                algorithm: "brotliCompress",
+                test: /\.(js|css|html)$/,
+                compressionOptions: {
+                    params: {
+                        [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
+                    },
                 },
-            },
-        }),
+            })
+        ] : []),
         new CopyWebpackPlugin({
             patterns: [
                 {

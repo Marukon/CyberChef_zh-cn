@@ -51,6 +51,7 @@ jobs:
       - name: Build
         env:
           CYBERCHEF_VERSION: v${{ steps.pkg.outputs.version }}
+          BUILD_ZIP: "true"
         run: npm run build
 
       - name: Create or update release
